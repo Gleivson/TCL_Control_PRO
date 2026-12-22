@@ -1,0 +1,89 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Instalar dependencias do sistema para Python
+        run: sudo apt-get update && sudo apt-get install -y python3-pil
+
+      - name: Criar as pastas do Android
+        run: |
+          flutter create --platforms=android --project-name tcl_controle_pro --org com.tclcontrolepro /tmp/tcl_android
+          rm -rf android
+          cp -r /tmp/tcl_android/android ./android
+          rm -rf /tmp/tcl_android
+
+      - name: Nome e permissoes do Android
+        run: |
+          python3 - <<'EOF'
+          import re
+          p = 'android/app/src/main/AndroidManifest.xml'
+          s = open(p).read()
+          s = re.sub(r'android:label="[^"]*"', 'android:label="TCL Control Pro"', s, count=1)
+          extra = '''
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+              <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+              <queries>
+                  <intent>
+                      <action android:name="android.speech.RecognitionService"/>
+                  </intent>
+              </queries>
+          '''
+          s = s.replace('<application', extra + '<application', 1)
+          open(p, 'w').write(s)
+          EOF
+
+      - name: Desenhar o icone do app
+        run: |
+          mkdir -p assets
+          python3 - <<'EOF'
+          from PIL import Image, ImageDraw
+          S = 1024
+          img = Image.new('RGB', (S, S), (18, 22, 38))
+          d = ImageDraw.Draw(img)
+          d.rounded_rectangle((300, 90, 724, 934), radius=190, fill=(34, 40, 66), outline=(66, 133, 244), width=16)
+          d.ellipse((560, 170, 664, 274), outline=(229, 57, 53), width=18)
+          d.line((612, 150, 612, 215), fill=(229, 57, 53), width=18)
+          d.ellipse((352, 330, 672, 650), fill=(58, 66, 100))
+          d.ellipse((442, 420, 582, 560), fill=(18, 22, 38))
+          d.polygon([(512, 350), (480, 395), (544, 395)], fill=(255, 255, 255))
+          d.polygon([(512, 630), (480, 585), (544, 585)], fill=(255, 255, 255))
+          d.polygon([(372, 490), (417, 458), (417, 522)], fill=(255, 255, 255))
+          d.polygon([(652, 490), (607, 458), (607, 522)], fill=(255, 255, 255))
+          for x in (400, 512, 624):
+              d.ellipse((x - 42, 710, x + 42, 794), fill=(66, 133, 244))
+          for x in (400, 512, 624):
+              d.ellipse((x - 42, 820, x + 42, 904), fill=(58, 66, 100))
+          img.save('assets/icone.png')
+          EOF
+
+      - run: flutter pub get
+
+      - name: Colocar o icone no app
+        run: dart run flutter_launcher_icons
+
+      - name: Compilar
+        run: flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tcl-controle-pro-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
